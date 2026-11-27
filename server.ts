@@ -8,18 +8,34 @@ dotenv.config();
 
 async function startServer() {
   const app = express();
-  const PORT = 3000;
+  const PORT = Number(process.env.PORT) || 3000;
+  const GEMINI_MODEL = process.env.GEMINI_MODEL || "gemini-3.5-flash";
 
   app.use(express.json());
 
-  // Shared Gemini client setup on server-side
-  const ai = new GoogleGenAI({
-    apiKey: process.env.GEMINI_API_KEY,
-    httpOptions: {
-      headers: {
-        'User-Agent': 'aistudio-build',
+  // Lazy server-side Gemini client so the server boots cleanly even before .env is configured
+  const getGeminiClient = () => {
+    const apiKey = process.env.GEMINI_API_KEY?.trim();
+    if (!apiKey || apiKey === "MY_GEMINI_API_KEY") {
+      return null;
+    }
+    return new GoogleGenAI({
+      apiKey,
+      httpOptions: {
+        headers: {
+          "User-Agent": "aistudio-build",
+        },
       },
-    },
+    });
+  };
+
+  // Lightweight health endpoint (no secret leakage)
+  app.get("/api/health", (_req, res) => {
+    res.json({
+      ok: true,
+      model: GEMINI_MODEL,
+      apiKeyConfigured: Boolean(getGeminiClient()),
+    });
   });
 
   // API Route: mutate text
@@ -30,6 +46,14 @@ async function startServer() {
         return res.status(400).json({ error: "Text is required" });
       }
 
+      const ai = getGeminiClient();
+      if (!ai) {
+        return res.status(503).json({
+          error:
+            "GEMINI_API_KEY is not configured. Copy .env.example to .env and add your Gemini API key.",
+        });
+      }
+
       const {
         absurdity = 6,
         density = 6,
@@ -38,7 +62,7 @@ async function startServer() {
         intelligent = 6,
         synchrony = 6,
         profanity = 6,
-        length = 6
+        length = 6,
       } = settings || {};
 
       // System instructions mapping the 1-11 Spinal Tap sliders
@@ -95,7 +119,7 @@ Evolve, re-phrase, and refract the previous mutation recursively, factoring in t
       prompt += `\n\nSynthesize the mutated output now. Return ONLY the final. Do not include any introduction like "Here is your mutation:" or closing remarks. Start directly with the mutated text output.`;
 
       const response = await ai.models.generateContent({
-        model: "gemini-3.5-flash",
+        model: GEMINI_MODEL,
         contents: prompt,
         config: {
           systemInstruction,
@@ -103,11 +127,14 @@ Evolve, re-phrase, and refract the previous mutation recursively, factoring in t
         },
       });
 
-      const mutatedText = response.text || "The daemon was silent. Try adjusting the variables.";
+      const mutatedText =
+        response.text || "The daemon was silent. Try adjusting the variables.";
       res.json({ mutatedText });
     } catch (apiError: any) {
       console.error("Gemini API Error in /api/mutate:", apiError);
-      res.status(500).json({ error: apiError.message || "Failed to mutate text." });
+      res
+        .status(500)
+        .json({ error: apiError.message || "Failed to mutate text." });
     }
   });
 
@@ -121,13 +148,13 @@ Evolve, re-phrase, and refract the previous mutation recursively, factoring in t
   } else {
     const distPath = path.join(process.cwd(), "dist");
     app.use(express.static(distPath));
-    app.get("*", (req, res) => {
+    app.get("*", (_req, res) => {
       res.sendFile(path.join(distPath, "index.html"));
     });
   }
 
   app.listen(PORT, "0.0.0.0", () => {
-    console.log(`Server running on port ${PORT}`);
+    console.log(`Text-Mutator server running on http://localhost:${PORT} (model: ${GEMINI_MODEL})`);
   });
 }
 
