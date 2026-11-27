@@ -1,0 +1,6 @@
+{
+  "name": "Nuanced Text Mutator",
+  "description": "Mutate text chunks into highly nuanced, structured outputs using structured prompt suggestions and sliding parameters like Absurdity, Density, Wit, Mystical, and Profanity.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
